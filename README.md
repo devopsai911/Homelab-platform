@@ -19,18 +19,56 @@ flowchart TB
   WIFI -.->|"802.1X login"| DC
 ```
 
-## Target CI/CD and LLMOps pipeline (Project 1, planned)
+## CI/CD and LLMOps pipeline (Project 1)
 
 ```mermaid
 flowchart LR
-  A["Git commit"] --> B["Lint and tests"] --> C["Build image"] --> D["Image scan"] --> E["LLM evaluation gate"] --> F["Push to registry"] --> G["Argo CD"] --> H["Staging"] --> I["Production"]
+  Dev["Developer: git push"] --> Repo["Gitea repo: llm-app"]
+  subgraph CI["Gitea Actions: runner pod on Kubernetes"]
+    direction TB
+    L["Lint and unit tests"] --> B["Build image"] --> E["LLM evaluation gate: 20 prompts, 80% to pass"] --> C["Non-root and import checks"] --> T["Trivy scan: no critical issues"] --> P["Push image to registry"]
+  end
+  Repo --> L
+  P --> Reg[("Gitea container registry")]
+  P --> Tag["CI commits the new image tag to deploy/staging"]
+  Tag --> Repo
+  Repo -->|"deploy/staging"| ArgoS["Argo CD: llm-app-staging"]
+  ArgoS --> Stg["Namespace llm-staging"]
+  PR["Pull request edits deploy/prod"] -->|"merge"| Repo
+  Repo -->|"deploy/prod"| ArgoP["Argo CD: llm-app-prod"]
+  ArgoP --> Prod["Namespace llm-prod"]
+  Ollama["Ollama model server, outside the cluster"] -.-> E
+  Ollama -.-> Stg
+  Ollama -.-> Prod
 ```
+
+- The app repo `llm-app` and its pipeline file (`.gitea/workflows/build.yaml`) live in the lab's own Gitea. This repo holds the platform setup around it.
+- Argo CD keeps each environment matching Git. CI never talks to the cluster directly.
+- Staging deploys by itself after a green build. Production changes only when a pull request is merged.
+- Rolling updates start the new pod and wait until it is ready before the old one stops.
+
+## One change from commit to production
+
+| Step | What happened | Evidence |
+|------|---------------|----------|
+| 1. Commit | A small change was pushed to `main` of `llm-app` | Commit `4c8e1ab` |
+| 2. CI | Lint and tests, image build, evaluation gate, Trivy scan and push all passed | Green run in Gitea Actions |
+| 3. Tag written | CI committed the new image tag to `deploy/staging` | Commit `98ad1bd`, "Deploy 4c8e1ab to staging" |
+| 4. Staging | Argo CD synced and the new pod became ready | `/version` on staging showed `4c8e1ab` |
+| 5. Promotion | A pull request changed the tag in `deploy/prod` and was merged | Pull request #1, merge commit `c58213b` |
+| 6. Production | Argo CD synced the prod app | `/version` on production showed `4c8e1ab` |
+
+## Safety checks and rollback
+
+- **Evaluation gate:** 20 test prompts are sent to the model, and at least 80% must pass. A deliberate test at a 100% threshold failed at 19 of 20, and the pipeline skipped every later step.
+- **Image checks:** the container must run as a non-root user and import cleanly. Trivy fails the build on critical vulnerabilities.
+- **Rollback:** reverting a deploy commit in Git sends the environment back to the previous version. This was demonstrated on staging.
 
 ## Projects
 
 | # | Project | Main folders | Status |
 |---|---------|--------------|--------|
-| 1 | CI/CD and LLMOps pipeline | pipelines, k8s, iac | Not started |
+| 1 | CI/CD and LLMOps pipeline | pipelines, k8s, iac | Working end to end |
 | 2 | Design docs, ADRs and mentoring material | docs/design, docs/adr | Not started |
 | 3 | Monitoring and staged incidents | monitoring, docs/incidents | Not started |
 | 4 | LLM gateway and agent security | docs/security | Not started |
@@ -43,10 +81,12 @@ Already built outside this repo: Active Directory with LDAPS, an Enterprise CA, 
 ## Repo layout
 
 - docs/design, docs/adr, docs/runbooks, docs/incidents, docs/security, docs/roadmap
-- pipelines, iac, k8s, monitoring
+- iac/terraform: namespaces and storage volumes described as code
+- k8s/metallb, k8s/gitea, k8s/cicd, k8s/argocd: platform configs
+- pipelines, monitoring
 
 ## Security practices
 
 - No secrets in Git. A .gitignore blocks common secret files, and gitleaks scans the repo.
-- Internal addresses and credentials are never published.
+- Internal addresses and credentials are never published. Hostnames and address ranges in this repo are placeholders (example.com and 192.0.2.x). The real values stay on the lab machines.
 - Gitleaks runs as a pre-commit hook on every commit.
