@@ -1,0 +1,38 @@
+postgresql-ha:
+  enabled: false
+postgresql:
+  enabled: false
+valkey-cluster:
+  enabled: false
+valkey:
+  enabled: false
+persistence:
+  enabled: true
+  size: 10Gi
+service:
+  http:
+    type: ClusterIP
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: gitea.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+gitea:
+  admin:
+    existingSecret: gitea-admin-secret
+    passwordMode: keepUpdated
+  config:
+    server:
+      DOMAIN: gitea.example.com
+      ROOT_URL: http://gitea.example.com/
+    database:
+      DB_TYPE: sqlite3
+    session:
+      PROVIDER: memory
+    cache:
+      ADAPTER: memory
+    queue:
+      TYPE: level

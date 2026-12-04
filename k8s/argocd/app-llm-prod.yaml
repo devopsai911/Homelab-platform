@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: llm-app-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.example.com/giteaadmin/llm-app.git
+    targetRevision: main
+    path: deploy/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: llm-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

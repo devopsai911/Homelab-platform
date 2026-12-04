@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: act-runner-data
+  namespace: cicd
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: act-runner
+  namespace: cicd
+  labels:
+    app: act-runner
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: act-runner
+  template:
+    metadata:
+      labels:
+        app: act-runner
+    spec:
+      containers:
+        - name: runner
+          image: gitea/act_runner:0.6.1
+          command:
+            - sh
+            - -c
+            - "while [ ! -S /dind/docker.sock ]; do echo 'waiting for docker'; sleep 2; done; exec /sbin/tini -- run.sh"
+          env:
+            - name: DOCKER_HOST
+              value: unix:///dind/docker.sock
+            - name: GITEA_INSTANCE_URL
+              value: http://gitea-http.cicd.svc.cluster.local:3000
+            - name: GITEA_RUNNER_NAME
+              value: k8s-runner
+            - name: GITEA_RUNNER_REGISTRATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: gitea-runner-token
+                  key: token
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: dind-socket
+              mountPath: /dind
+            - name: runner-data
+              mountPath: /data
+        - name: dind
+          image: docker:29.9.3-dind
+          args:
+            - --host=unix:///dind/docker.sock
+            - --insecure-registry=gitea.example.com
+          env:
+            - name: DOCKER_TLS_CERTDIR
+              value: "/certs"
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: dind-socket
+              mountPath: /dind
+      volumes:
+        - name: dind-socket
+          emptyDir: {}
+        - name: runner-data
+          persistentVolumeClaim:
+            claimName: act-runner-data
