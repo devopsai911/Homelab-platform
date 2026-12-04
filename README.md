@@ -21,24 +21,32 @@ flowchart TB
 
 ## CI/CD and LLMOps pipeline (Project 1)
 
+**Build and test**
+
 ```mermaid
-flowchart LR
+flowchart TB
   Dev["Developer: git push"] --> Repo["Gitea repo: llm-app"]
-  subgraph CI["Gitea Actions: runner pod on Kubernetes"]
-    direction TB
-    L["Lint and unit tests"] --> B["Build image"] --> E["LLM evaluation gate: 20 prompts, 80% to pass"] --> C["Non-root and import checks"] --> T["Trivy scan: no critical issues"] --> P["Push image to registry"]
-  end
-  Repo --> L
-  P --> Reg[("Gitea container registry")]
+  Repo --> L["Lint and unit tests"]
+  L --> B["Build image"]
+  B --> E["LLM evaluation gate: 20 prompts, 80% to pass"]
+  E --> C["Non-root and import checks"]
+  C --> T["Trivy scan: no critical issues"]
+  T --> P["Push image to Gitea registry"]
   P --> Tag["CI commits the new image tag to deploy/staging"]
-  Tag --> Repo
-  Repo -->|"deploy/staging"| ArgoS["Argo CD: llm-app-staging"]
-  ArgoS --> Stg["Namespace llm-staging"]
-  PR["Pull request edits deploy/prod"] -->|"merge"| Repo
-  Repo -->|"deploy/prod"| ArgoP["Argo CD: llm-app-prod"]
-  ArgoP --> Prod["Namespace llm-prod"]
   Ollama["Ollama model server, outside the cluster"] -.-> E
-  Ollama -.-> Stg
+```
+
+**Deploy**
+
+```mermaid
+flowchart TB
+  Tag["CI commit: new tag in deploy/staging"] --> Main["main branch of llm-app"]
+  PR["Pull request: new tag in deploy/prod"] -->|"merge"| Main
+  Main -->|"deploy/staging"| ArgoS["Argo CD: llm-app-staging"]
+  ArgoS --> Stg["Namespace llm-staging"]
+  Main -->|"deploy/prod"| ArgoP["Argo CD: llm-app-prod"]
+  ArgoP --> Prod["Namespace llm-prod"]
+  Ollama["Ollama model server, outside the cluster"] -.-> Stg
   Ollama -.-> Prod
 ```
 
