@@ -66,6 +66,23 @@ flowchart TB
 | 5. Promotion | A pull request changed the tag in `deploy/prod` and was merged | Pull request #1, merge commit `c58213b` |
 | 6. Production | Argo CD synced the prod app | `/version` on production showed `4c8e1ab` |
 
+## Screenshots
+
+**1. A green pipeline run**
+
+![Green pipeline run in Gitea Actions](docs/screenshots/01-green-run.png)
+
+**2. A run blocked by the evaluation gate.** This was a deliberate test: 19 of 20 prompts passed against a 100% threshold, so the step failed and the later steps were skipped.
+
+![Evaluation gate failing the pipeline](docs/screenshots/02-eval-gate-failed.png)
+
+**3. Argo CD showing staging and production both Synced and Healthy.** The repository address is hidden on purpose.
+
+![Argo CD applications for staging and production](docs/screenshots/03-argocd-synced.png)
+
+**4. The production promotion pull request, merged**
+
+![Merged pull request promoting 4c8e1ab to production](docs/screenshots/04-pull-request.png)
 ## Safety checks and rollback
 
 - **Evaluation gate:** 20 test prompts are sent to the model, and at least 80% must pass. A deliberate test at a 100% threshold failed at 19 of 20, and the pipeline skipped every later step.
