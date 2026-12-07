@@ -108,7 +108,8 @@ Already built outside this repo: Active Directory with LDAPS, an Enterprise CA, 
 - docs/design, docs/adr, docs/runbooks, docs/incidents, docs/security, docs/roadmap
 - iac/terraform: namespaces and storage volumes described as code
 - k8s/metallb, k8s/gitea, k8s/cicd, k8s/argocd: platform configs
-- pipelines, monitoring
+- pipelines/build.yaml: the CI workflow (lint, tests, model gate, image scan, push, tag write-back)
+- monitoring: Prometheus and Grafana values
 
 ## Security practices
 
