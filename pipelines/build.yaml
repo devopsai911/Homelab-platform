@@ -1,0 +1,85 @@
+name: build-image
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'deploy/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Work out the short commit ID
+        run: echo "SHORT_SHA=$(echo "$GITHUB_SHA" | cut -c1-7)" >> "$GITHUB_ENV"
+
+      - name: Lint and unit tests
+        run: |
+          docker create --name ci-tests python:3.12.16-slim sh -c "cd /src && pip install --no-cache-dir -r requirements-dev.txt && ruff check . && pytest -q"
+          docker cp . ci-tests:/src
+          docker start -a ci-tests
+
+      - name: Remove the test container
+        if: always()
+        run: docker rm -f ci-tests
+
+      - name: Show the Docker client and server
+        run: docker version
+
+      - name: Build the image
+        run: |
+          docker build -t llm-app:$SHORT_SHA .
+          docker image ls llm-app   
+
+      - name: Model gate - start the app
+        run: docker run -d --name ci-app -e OLLAMA_URL=http://192.0.2.125:11434 -e OLLAMA_MODEL=llama3.2 llm-app:$SHORT_SHA
+
+      - name: Model gate - run the evaluation set
+        run: |
+          sleep 5
+          docker cp eval ci-app:/tmp/eval
+          docker exec -e PASS_THRESHOLD=0.8 ci-app python /tmp/eval/run_eval.py
+
+      - name: Remove the app container
+        if: always()
+        run: docker rm -f ci-app
+      - name: Check the image runs as a non-root user
+        run: docker run --rm --entrypoint id llm-app:$SHORT_SHA -u
+        
+
+      - name: Check the app imports
+        run: docker run --rm --entrypoint python llm-app:$SHORT_SHA -c "import app.main; print('import ok')"
+      - name: Scan the image with Trivy
+        run: docker run --rm -v /dind/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --no-progress --severity CRITICAL --ignore-unfixed --exit-code 1 llm-app:$SHORT_SHA
+
+      - name: Log in to the Gitea registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login gitea.example.com -u giteaadmin --password-stdin
+
+      - name: Tag the image for the registry
+        run: docker tag llm-app:$SHORT_SHA gitea.example.com/giteaadmin/llm-app:$SHORT_SHA
+
+      - name: Push the image
+        run: docker push gitea.example.com/giteaadmin/llm-app:$SHORT_SHA
+
+      - name: Write the new image tag into the staging manifest
+        run: |
+          M=deploy/staging/staging-deployment.yaml
+          sed -i "s|giteaadmin/llm-app:[0-9a-f]*|giteaadmin/llm-app:$SHORT_SHA|" $M
+          sed -i "/name: APP_VERSION/{n;s|value: \".*\"|value: \"$SHORT_SHA\"|}" $M
+          git diff --quiet $M && echo "Manifest already up to date" && exit 0
+          git config user.name "Syphe IT Services"
+          git config user.email "ci@example.com"
+          git add $M
+          git commit -m "Deploy $SHORT_SHA to staging"
+          git push
+      - name: Log out of the registry
+        if: always()
+        run: docker logout gitea.example.com
+
+
